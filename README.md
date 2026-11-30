@@ -116,7 +116,7 @@ chosen from the browser's `Accept-Language`.
 ## Free and unlocked
 
 Every feature is free. A free run converts three files at a time, and a
-one-off unlock (£4.99, at https://mp3.leatham.net/buy) removes the limit. A
+one-off unlock (£4.99, at https://mp3.highbough.org/buy) removes the limit. A
 licence key is the buyer's email signed by the licence server
 (`MAC1.<email>.<signature>`) and is checked offline. If `BUY_URL` in
 `src/license.rs` is emptied, there is no limit at all.
