@@ -1155,6 +1155,11 @@ impl App {
                         if clicked {
                             self.settings_open = false;
                         }
+                        if theme::link(ui, t.report_problem, theme::small()).clicked() {
+                            let details = self.failure_details();
+                            self.report("Problem report", &details);
+                            self.settings_open = false;
+                        }
                         ui.label(
                             RichText::new(fill(t.version, &[("v", &self.version)]))
                                 .font(theme::small())
@@ -1654,6 +1659,26 @@ impl App {
         }
     }
 
+    /// Opens the person's mail program with a pre-filled message to support.
+    fn report(&self, what: &str, details: &str) {
+        open(&crate::report::mailto(what, &self.version, &format!("{:?}", self.lang), details));
+    }
+
+    /// What the list shows went wrong, as far as the app knows: the kind of
+    /// file and Windows' own words, never the file's name or folder.
+    fn failure_details(&self) -> String {
+        let mut out = format!("Licensed: {}
+", self.licensed_to.is_some());
+        for item in &self.items {
+            if let Status::Failed(error) = &item.status {
+                let ext = item.path.extension().and_then(|e| e.to_str()).unwrap_or("?");
+                out.push_str(&format!(".{ext}: {error:?}
+"));
+            }
+        }
+        out
+    }
+
     fn unlock_window(&mut self, ctx: &egui::Context, p: Palette) {
         if !self.unlock_open {
             return;
@@ -1687,17 +1712,34 @@ impl App {
                         .margin(vec2(8.0, 6.0))
                         .desired_width(f32::INFINITY),
                 );
-                if theme::button(ui, ButtonKind::Standard, t.activate, 0.0, theme::CONTROL_HEIGHT).clicked() {
-                    match license::verify(&self.key_entry) {
-                        Some(email) => {
-                            self.settings.license_key = self.key_entry.trim().to_owned();
-                            self.save();
-                            self.key_message = Some(fill(t.unlocked_thanks, &[("email", &email)]));
-                            self.licensed_to = Some(email);
+                ui.horizontal(|ui| {
+                    // egui's text box has no right-click menu, so pasting
+                    // needs a button as well as Ctrl+V.
+                    if theme::button(ui, ButtonKind::Standard, t.paste, 0.0, theme::CONTROL_HEIGHT).clicked() {
+                        match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                            Ok(text) if !text.trim().is_empty() => {
+                                self.key_entry = text.trim().to_owned();
+                                self.key_message = None;
+                            }
+                            _ => self.key_message = Some(t.key_empty.to_owned()),
                         }
-                        None => self.key_message = Some(t.bad_key.to_owned()),
                     }
-                }
+                    if theme::button(ui, ButtonKind::Standard, t.activate, 0.0, theme::CONTROL_HEIGHT).clicked() {
+                        if self.key_entry.trim().is_empty() {
+                            self.key_message = Some(t.key_empty.to_owned());
+                        } else {
+                            match license::verify(&self.key_entry) {
+                                Some(email) => {
+                                    self.settings.license_key = self.key_entry.trim().to_owned();
+                                    self.save();
+                                    self.key_message = Some(fill(t.unlocked_thanks, &[("email", &email)]));
+                                    self.licensed_to = Some(email);
+                                }
+                                None => self.key_message = Some(t.bad_key.to_owned()),
+                            }
+                        }
+                    }
+                });
                 if let Some(message) = &self.key_message {
                     let colour = if self.licensed_to.is_some() {
                         p.success
@@ -1705,6 +1747,13 @@ impl App {
                         p.error
                     };
                     ui.label(RichText::new(message).color(colour));
+                    if self.licensed_to.is_none()
+                        && theme::button(ui, ButtonKind::Standard, t.report_problem, 0.0, theme::CONTROL_HEIGHT)
+                            .clicked()
+                    {
+                        let details = crate::report::key_details(&self.key_entry, &self.settings.license_key);
+                        self.report("Licence key not accepted", &details);
+                    }
                 }
             });
         if !open_flag {

@@ -1386,6 +1386,7 @@ dependencies = [
 name = "mp3_converter"
 version = "0.3.0"
 dependencies = [
+ "arboard",
  "base64",
  "ed25519-dalek",
  "eframe",

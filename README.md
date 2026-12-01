@@ -121,6 +121,13 @@ licence key is the buyer's email signed by the licence server
 (`MAC1.<email>.<signature>`) and is checked offline. If `BUY_URL` in
 `src/license.rs` is emptied, there is no limit at all.
 
+The unlock box has a Paste button (the text box has no right-click menu) and,
+after a failed attempt, Report a problem. That, and a link in Settings, open the
+person's own mail program with a message to support@highbough.org holding the
+version, Windows version, language and what the app knows about the failure (the
+key's length, parts and odd characters, never the key itself). The app sends
+nothing; they read it and press Send.
+
 ## Install
 
 - Microsoft Store: search for "MP4 to MP3 & Audio Converter".
