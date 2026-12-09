@@ -14,6 +14,7 @@ mod edits;
 mod i18n;
 mod license;
 mod mf;
+mod rate;
 mod report;
 mod settings;
 mod shell;

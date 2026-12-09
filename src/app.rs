@@ -26,7 +26,7 @@ const HEIGHT: f32 = 680.0;
 const MIN_SIZE: [f32; 2] = [640.0, 620.0];
 const APP_NAME: &str = "MP4 to MP3 & Audio Converter";
 /// The app's Microsoft Store ID (12 characters, such as `9NXXXXXXXXXX`),
-/// for "Rate this app". The link stays hidden while this is empty; fill it
+/// for the "Rate it on the Store" line (src/rate.rs). It stays hidden while this is empty; fill it
 /// in once the Store listing has its ID (Partner Center > Product identity).
 const STORE_ID: &str = "XP99D661MJWKBX";
 /// Marks a decoder crash; shown to the user as the translated "couldn't read".
@@ -329,18 +329,6 @@ fn visible_rows(heights: &[f32], top: f32, bottom: f32) -> std::ops::Range<usize
     first.min(end)..end
 }
 
-/// The Store's "write a review" page for `store_id`, when it looks like a
-/// real Store ID.
-fn review_url(store_id: &str) -> Option<String> {
-    let valid = matches!(store_id.len(), 12 | 14) && store_id.chars().all(|c| c.is_ascii_alphanumeric());
-    valid.then(|| format!("ms-windows-store://review/?ProductId={store_id}"))
-}
-
-/// "Rate this app" only after a run where everything converted.
-fn show_rate_link(summary: &Summary, store_id: &str) -> bool {
-    summary.failed == 0 && summary.converted > 0 && review_url(store_id).is_some()
-}
-
 /// The main button's words for `waiting` files of which a run may take
 /// `allowance`.
 fn primary_label(t: &Strings, waiting: usize, allowance: usize) -> String {
@@ -448,6 +436,8 @@ pub struct App {
     version: String,
     /// "What would make this better?" (src/feedback.rs).
     feedback: crate::feedback::Feedback,
+    /// The "Rate it on the Store" line (src/rate.rs).
+    rate: crate::rate::RatePrompt,
     items: Vec<Item>,
     next_id: u64,
     probe_requests: Sender<ProbeRequest>,
@@ -506,6 +496,7 @@ impl App {
             lang,
             t: lang.strings(),
             settings,
+            rate: Default::default(),
             version: crate::update::current_version(),
             feedback: {
                 let mut f = crate::feedback::Feedback::default();
@@ -922,6 +913,14 @@ impl App {
                 .map(|i| (&i.status, i.size, i.out_size)),
         );
         self.summary = (summary.converted + summary.failed > 0).then_some(summary);
+        // A clean run is a good moment for the Store line; any failure hides it.
+        if summary.failed == 0 && summary.converted > 0 {
+            if self.rate.good_moment(&mut self.settings.rate, &self.version, STORE_ID) {
+                self.save();
+            }
+        } else {
+            self.rate.bad_moment();
+        }
         // Flash the taskbar button when the run ends behind other windows.
         if self.summary.is_some() && !ctx.input(|i| i.focused) {
             ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(
@@ -1548,12 +1547,6 @@ impl App {
                 {
                     open(&dir.display().to_string());
                 }
-                if show_rate_link(&summary, STORE_ID)
-                    && let Some(url) = review_url(STORE_ID)
-                    && theme::button(ui, ButtonKind::Link, t.rate, 0.0, theme::CONTROL_HEIGHT).clicked()
-                {
-                    open(&url);
-                }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let (icon, colour) = if summary.failed == 0 {
@@ -1571,6 +1564,10 @@ impl App {
             });
         });
         ui.add_space(6.0);
+        let busy = self.busy();
+        if self.rate.show(ui, &mut self.settings.rate, STORE_ID, Some(self.lang.code()), busy) {
+            self.save();
+        }
     }
 
     /// A calm line when more files wait than a free run converts: the next
@@ -2576,24 +2573,5 @@ mod tests {
         assert!(!limit_note_visible(8, 3, true));
         assert!(!limit_note_visible(3, 3, false));
         assert!(!limit_note_visible(8, 8, false));
-    }
-
-    #[test]
-    fn rate_link_needs_a_store_id_and_a_clean_run() {
-        assert_eq!(review_url(""), None);
-        assert_eq!(review_url("9NBLGGH4NNS"), None);
-        assert_eq!(review_url("9N-LGGH4NNS1"), None);
-        assert!(review_url("XP99D661MJWKBX").is_some());
-        assert_eq!(
-            review_url("9NBLGGH4NNS1").as_deref(),
-            Some("ms-windows-store://review/?ProductId=9NBLGGH4NNS1")
-        );
-        let clean = Summary { converted: 3, failed: 0, in_bytes: 1, out_bytes: 1 };
-        let failed = Summary { failed: 1, ..clean };
-        let nothing = Summary { converted: 0, ..clean };
-        assert!(show_rate_link(&clean, "9NBLGGH4NNS1"));
-        assert!(!show_rate_link(&failed, "9NBLGGH4NNS1"));
-        assert!(!show_rate_link(&nothing, "9NBLGGH4NNS1"));
-        assert!(!show_rate_link(&clean, STORE_ID) || review_url(STORE_ID).is_some());
     }
 }
