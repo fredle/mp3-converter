@@ -438,6 +438,8 @@ pub struct App {
     feedback: crate::feedback::Feedback,
     /// The "Rate it on the Store" line (src/rate.rs).
     rate: crate::rate::RatePrompt,
+    /// "More from Highbough" (src/more_apps.rs).
+    more: crate::more_apps::MoreApps,
     items: Vec<Item>,
     next_id: u64,
     probe_requests: Sender<ProbeRequest>,
@@ -497,6 +499,11 @@ impl App {
             t: lang.strings(),
             settings,
             rate: Default::default(),
+            more: {
+                let mut m = crate::more_apps::MoreApps::new("mp3-converter");
+                m.set_lang(lang.code());
+                m
+            },
             version: crate::update::current_version(),
             feedback: {
                 let mut f = crate::feedback::Feedback::default();
@@ -548,6 +555,7 @@ impl App {
 
     fn set_language(&mut self, lang: Lang, ctx: &egui::Context) {
         self.feedback.set_texts(lang.feedback_texts());
+        self.more.set_lang(lang.code());
         self.lang = lang;
         self.t = lang.strings();
         self.key_message = None;
@@ -1154,6 +1162,9 @@ impl App {
                         if clicked {
                             self.settings_open = false;
                         }
+                        if self.more.link(ui) {
+                            self.settings_open = false;
+                        }
                         if theme::link(ui, t.report_problem, theme::small()).clicked() {
                             let details = self.failure_details();
                             self.report("Problem report", &details);
@@ -1564,6 +1575,10 @@ impl App {
             });
         });
         ui.add_space(6.0);
+        if summary.failed == 0 {
+            self.more.finished_hint(ui);
+            ui.add_space(6.0);
+        }
         let busy = self.busy();
         if self.rate.show(ui, &mut self.settings.rate, STORE_ID, Some(self.lang.code()), busy) {
             self.save();
@@ -2349,6 +2364,7 @@ impl eframe::App for App {
         self.settings_flyout(&ctx, p);
         self.unlock_window(&ctx, p);
         self.feedback.show(&ctx, &self.version, self.shots.is_some());
+        self.more.show(&ctx);
     }
 }
 
