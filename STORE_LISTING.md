@@ -84,8 +84,8 @@ rating answer "Does the app allow users to purchase digital goods?" to be Yes.
 Stored locally: settings (output format, bitrate, mono, output folder, licence key)
 in %LOCALAPPDATA%\Mp3Converter\settings.json. Nothing else is kept.
 
-Network: a version check against GitHub Releases about once a day, which the
-user can turn off. No audio, video, file names or usage data are sent anywhere.
+Network: a version check against our download server (dl.highbough.org) about
+once a day, which the user can turn off. No audio, video, file names or usage data are sent anywhere.
 
 Feedback: the "What would make this better?" link in the window lets you send the developer a short note. Only the note, the app's name and version, and the platform are sent, to the developer's server at feedback.highbough.org, and only when you press Send. No name, email address or device identifier is sent, and the server does not keep IP addresses. Notes are used only to improve the app and are never shared or sold.
 
