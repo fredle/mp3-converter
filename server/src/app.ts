@@ -35,6 +35,7 @@ export const METRICS: MetricDef[] = [
   { key: 'purchases', label: 'Purchases', kind: 'active', description: 'Distinct paid checkout sessions whose licence key was shown.' },
   { key: 'keys_shown', label: 'Licence key page views', kind: 'counter', description: 'Thanks page shown with a key (includes reopened links).' },
   { key: 'thanks_incomplete', label: 'Thanks without session', kind: 'counter', description: 'Thanks page opened with a missing or malformed session id.' },
+  { key: 'thanks_rate_limited', label: 'Thanks rate limited', kind: 'counter', description: 'Thanks page requests refused for too many from one address in a minute.' },
   { key: 'thanks_unpaid', label: 'Thanks unpaid/unknown', kind: 'counter', description: 'Session not paid, unknown to Stripe, or without an email.' },
   { key: 'stripe_errors', label: 'Stripe lookup failures', kind: 'counter', description: 'Loading the checkout session from Stripe failed.' },
 ];
@@ -50,6 +51,27 @@ const SESSION_ID = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
 
 let cachedKey: KeyObject | undefined;
 
+// /thanks asks Stripe on every call, so a flood could use up our API limits.
+// At most THANKS_PER_MINUTE per client address (in memory; one instance).
+const THANKS_PER_MINUTE = 20;
+const thanksHits = new Map<string, { start: number; n: number }>();
+
+export function thanksLimited(req: IncomingMessage, now = Date.now()): boolean {
+  const fwd = req.headers['cf-connecting-ip'] ?? req.headers['x-forwarded-for'];
+  const raw = Array.isArray(fwd) ? fwd[0] : fwd;
+  const ip = (raw ?? req.socket?.remoteAddress ?? 'unknown').split(',')[0]!.trim();
+  if (thanksHits.size > 5000) {
+    for (const [k, v] of thanksHits) if (now - v.start > 60_000) thanksHits.delete(k);
+  }
+  const hit = thanksHits.get(ip);
+  if (!hit || now - hit.start > 60_000) {
+    thanksHits.set(ip, { start: now, n: 1 });
+    return false;
+  }
+  hit.n++;
+  return hit.n > THANKS_PER_MINUTE;
+}
+
 export const defaults: Deps = {
   paymentLink: process.env.PAYMENT_LINK_URL ?? '',
   signingKey: () =>
@@ -59,6 +81,7 @@ export const defaults: Deps = {
   fetchSession: async (id) => {
     const res = await fetch(`https://api.stripe.com/v1/checkout/sessions/${id}`, {
       headers: { authorization: `Bearer ${process.env.STRIPE_SECRET_KEY ?? ''}` },
+      signal: AbortSignal.timeout(8000),
     });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Stripe answered ${res.status}`);
@@ -97,6 +120,12 @@ export async function handle(
   }
 
   if (url.pathname === '/thanks') {
+    if (thanksLimited(req)) {
+      an?.count('thanks_rate_limited');
+      res.writeHead(429, { 'retry-after': '60', 'content-type': 'text/plain' });
+      res.end('Too many requests');
+      return;
+    }
     const lang = pickLanguage(req.headers['accept-language']);
     const t = texts[lang];
     const id = url.searchParams.get('session_id') ?? '';

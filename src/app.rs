@@ -2301,7 +2301,9 @@ fn open(target: &str) {
 /// Opens Explorer on the file's folder with the file selected.
 fn reveal(path: &Path) {
     use std::os::windows::process::CommandExt;
-    let _ = std::process::Command::new("explorer.exe")
+    // The full path: a bare name is looked for in the app's own folder first.
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let _ = std::process::Command::new(Path::new(&root).join("explorer.exe"))
         .raw_arg(format!("/select,\"{}\"", path.display()))
         .spawn();
 }
@@ -2348,8 +2350,13 @@ impl eframe::App for App {
             .show_separator_line(false)
             .show(ui_root, |ui| {
                 self.codec_help(ui, p);
-                self.options_card(ui, p);
-                ui.add_space(12.0);
+                // The missing-extension banner and the options card together leave the
+                // file list one row. With nothing waiting to be converted the options
+                // have no use, so the card folds away and the failed files stay in view.
+                if self.missing_codecs().is_empty() || self.items.iter().any(|i| i.status == Status::Waiting) {
+                    self.options_card(ui, p);
+                    ui.add_space(12.0);
+                }
                 self.result_bar(ui, p);
                 self.limit_note(ui, p);
                 self.action_area(ui, p);

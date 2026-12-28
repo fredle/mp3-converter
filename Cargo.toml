@@ -1,6 +1,6 @@
 [package]
 name = "mp3_converter"
-version = "0.3.5"
+version = "0.3.6"
 edition = "2024"
 description = "Convert video and audio files to MP3, M4A, WAV or FLAC, offline."
 repository = "https://github.com/fredle/mp3-converter"
@@ -13,10 +13,16 @@ arboard = { version = "3", default-features = false }
 rfd = "0.18.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
-velopack = "1.2"
+# public-utils: verify.rs reads the package manifest with Velopack's own parser.
+velopack = { version = "1.2", features = ["public-utils"] }
+# Already in the build through velopack; verify.rs compares versions.
+semver = "1"
+# verify.rs reads the update package with the zip version Velopack unpacks it with: another
+# can read other names. Keep it at velopack's version.
+zip8 = { package = "zip", version = "8.6", default-features = false, features = ["deflate"] }
 # Already in the build through velopack; used to send in-app feedback.
 ureq = "3"
-windows = { version = "0.62.2", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Storage_EnhancedStorage", "Win32_UI_Shell_PropertiesSystem", "Win32_Foundation", "Win32_Globalization", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Memory", "Win32_Security", "Win32_Storage_FileSystem"] }
+windows = { version = "0.62.2", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Storage_EnhancedStorage", "Win32_UI_Shell_PropertiesSystem", "Win32_Foundation", "Win32_Globalization", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Memory", "Win32_Security", "Win32_Storage_FileSystem", "Win32_Graphics_Gdi", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip"] }
 
 [profile.release]
 opt-level = "s"

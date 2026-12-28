@@ -64,6 +64,7 @@ test('analytics: buys, purchases and failures are counted; the report needs the 
       purchases: 1,
       keys_shown: 2,
       thanks_incomplete: 1,
+      thanks_rate_limited: 0,
       thanks_unpaid: 1,
       stripe_errors: 1,
     });
@@ -177,4 +178,15 @@ test('other paths and methods are not found', async () => {
 
 test('html is escaped', () => {
   assert.equal(escapeHtml(`<a href="x">&'`), '&#60;a href=&#34;x&#34;&#62;&#38;&#39;');
+});
+
+test('/thanks is rate limited per address', async () => {
+  const { thanksLimited } = await import('../src/app.ts');
+  const req = { headers: { 'cf-connecting-ip': '203.0.113.9' }, socket: {} } as never;
+  const t0 = 1_000_000;
+  for (let i = 0; i < 20; i++) assert.equal(thanksLimited(req, t0 + i), false);
+  assert.equal(thanksLimited(req, t0 + 30), true);
+  assert.equal(thanksLimited(req, t0 + 61_000), false);
+  const other = { headers: { 'cf-connecting-ip': '203.0.113.10' }, socket: {} } as never;
+  assert.equal(thanksLimited(other, t0 + 30), false);
 });

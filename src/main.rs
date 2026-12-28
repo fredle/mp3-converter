@@ -22,6 +22,7 @@ mod shell;
 mod tags;
 mod theme;
 mod update;
+mod verify;
 
 fn main() {
     // First thing, always: Velopack may need to run an install/uninstall/
