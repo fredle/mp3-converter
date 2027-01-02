@@ -196,6 +196,7 @@ struct Run {
     results: Receiver<JobResult>,
     ids: HashSet<u64>,
     in_flight: usize,
+    cancelled: bool,
 }
 
 /// What the last run did, for the result bar.
@@ -343,13 +344,25 @@ fn primary_label(t: &Strings, waiting: usize, allowance: usize) -> String {
     }
 }
 
+/// The local day as `yyyymmdd`.
+fn today() -> String {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Globalization::{GetDateFormatEx, ENUM_DATE_FORMATS_FLAGS};
+    let mut buf = [0u16; 16];
+    // SAFETY: the strings are NUL-terminated; no date means today.
+    let len = unsafe {
+        GetDateFormatEx(w!(""), ENUM_DATE_FORMATS_FLAGS(0), None, w!("yyyyMMdd"), Some(&mut buf), PCWSTR::null())
+    };
+    String::from_utf16_lossy(&buf[..(len.max(1) - 1) as usize])
+}
+
 /// Store screenshots mode: with `MAC_SHOTS=<folder>` set, the app shows
 /// made-up scenes, writes each as `<n>_<w>x<h>.rgba` into the folder and
 /// closes. The first three (a queue ready to convert, the same queue
 /// converted, the empty window) are the Store's; `MAC_SHOTS_ALL=1` adds
 /// design-review scenes (drop highlight, the free limit, converting,
 /// Settings, failures, keyboard focus, a row expanded with its own trim,
-/// track and volume). `MAC_SHOTS_LANG=<locale>` picks the language,
+/// track and volume, the suggestion after a run). `MAC_SHOTS_LANG=<locale>` picks the language,
 /// `MAC_SHOTS_SCALE` the pixels per point (on a display at 100%) and
 /// `MAC_SHOTS_MIN=1` the smallest window. Nothing is converted and no
 /// setting is saved. app-factory's `tools/compose-screenshot.ps1` turns the
@@ -370,7 +383,7 @@ struct Shots {
 
 const SHOT_SIZE: [f32; 2] = [680.0, 640.0];
 const STORE_SCENES: usize = 3;
-const ALL_SCENES: usize = 10;
+const ALL_SCENES: usize = 11;
 /// (file name, seconds, bytes) of the made-up queue.
 const SHOT_FILES: [(&str, f64, u64); 8] = [
     ("Guitar lesson.mov", 768.0, 432_013_312),
@@ -672,6 +685,7 @@ impl App {
             results: receiver,
             in_flight: ids.len(),
             ids,
+            cancelled: false,
         });
     }
 
@@ -681,6 +695,7 @@ impl App {
         let Some(run) = self.run.as_mut() else {
             return;
         };
+        run.cancelled = true;
         let unstarted: HashSet<u64> = run
             .queue
             .lock()
@@ -700,13 +715,18 @@ impl App {
     /// 2 empty, then (design review) 3 files dragged over the empty window,
     /// 4 more files than a free run takes, 5 converting, 6 Settings open,
     /// 7 a run with failures, 8 keyboard focus on a preset, 9 a row expanded
-    /// (a trim, two audio tracks, Make louder) above one with its own trim.
+    /// (a trim, two audio tracks, Make louder) above one with its own trim,
+    /// 10 converted, with the suggestion.
     fn show_scene(&mut self, scene: usize) {
         self.items.clear();
         self.summary = None;
         self.last_output_dir = None;
         self.run = None;
         self.settings_open = scene == 6;
+        self.more.hide_hint();
+        if scene == 10 {
+            self.more.offer_hint(&mut crate::more_apps::HintState::default(), "shots");
+        }
         // The focus scene also shows a preset chosen.
         let choice = match scene {
             8 => Preset::Voice.settings(),
@@ -735,7 +755,7 @@ impl App {
                 (Status::Done(out), size)
             };
             let (status, out_size, staged) = match (scene, id) {
-                (1, _) | (7, 0) => {
+                (1 | 10, _) | (7, 0) => {
                     let (status, size) = converted();
                     (status, size, None)
                 }
@@ -777,7 +797,7 @@ impl App {
             second.edit.start = "1:10".to_owned();
             second.edit.track = 1;
         }
-        if matches!(scene, 1 | 7) {
+        if matches!(scene, 1 | 7 | 10) {
             self.summary = Some(summarise(
                 self.items.iter().map(|i| (&i.status, i.size, i.out_size)),
             ));
@@ -791,6 +811,7 @@ impl App {
                 results: channel().1,
                 in_flight: ids.len(),
                 ids,
+                cancelled: false,
             });
         }
     }
@@ -928,6 +949,16 @@ impl App {
             }
         } else {
             self.rate.bad_moment();
+        }
+        // One suggestion when everything is converted; never beside the rating line.
+        let all_done = summary.failed == 0
+            && summary.converted > 0
+            && !run.cancelled
+            && !self.items.iter().any(|i| i.status == Status::Waiting);
+        if !all_done || self.rate.visible() {
+            self.more.hide_hint();
+        } else if self.more.offer_hint(&mut self.settings.more_hint, &today()) {
+            self.save();
         }
         // Flash the taskbar button when the run ends behind other windows.
         if self.summary.is_some() && !ctx.input(|i| i.focused) {
@@ -1575,8 +1606,10 @@ impl App {
             });
         });
         ui.add_space(6.0);
-        if summary.failed == 0 {
-            self.more.finished_hint(ui);
+        if summary.failed == 0 && self.more.hint_visible() {
+            if self.more.finished_hint(ui, &mut self.settings.more_hint) {
+                self.save();
+            }
             ui.add_space(6.0);
         }
         let busy = self.busy();

@@ -36,6 +36,9 @@ pub struct Settings {
     /// "Rate it on the Store" bookkeeping (src/rate.rs). Local only.
     #[serde(default)]
     pub rate: crate::rate::RateState,
+    /// The finished-state suggestion (src/more_apps.rs). Local only.
+    #[serde(default)]
+    pub more_hint: crate::more_apps::HintState,
 }
 
 fn default_kbps() -> u32 {
@@ -59,6 +62,7 @@ impl Default for Settings {
             license_key: String::new(),
             language: None,
             rate: Default::default(),
+            more_hint: Default::default(),
         }
     }
 }

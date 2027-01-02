@@ -15,12 +15,16 @@
 //! language code (`"de"`, `"zh-Hans"`, a Windows locale such as `"pt-BR"`,
 //! or `None` for English) when it changes; `more.link(ui)` next to the
 //! feedback link; `more.show(ctx)` once per frame next to `feedback.show`;
-//! optionally `more.finished_hint(ui)` in the result bar.
+//! optionally, in an app with a hint (`HINTS`), add
+//! `pub more_hint: crate::more_apps::HintState` (with `#[serde(default)]`) to
+//! `Settings`, call `offer_hint`/`hide_hint` when a run ends and
+//! `finished_hint` in the result bar.
 //!
 //! Adding an app or changing the pairs: edit `APPS` and `GROUPS` below in
 //! the template, then copy the file to the apps that carry it.
 
 use eframe::egui;
+use serde::{Deserialize, Serialize};
 
 use crate::theme;
 
@@ -103,7 +107,7 @@ const APPS: &[Entry] = &[
     Entry {
         slug: "audio-to-text",
         name: "Transcribe Audio & Video to Text",
-        store: None,
+        store: Some("XPDKJ42945CFQF"),
         page: "https://transcribe.highbough.org/",
         line: [
             "Turns recordings, meetings and videos into text, offline.",
@@ -393,32 +397,61 @@ const APPS: &[Entry] = &[
 struct Hint {
     /// The app that shows it.
     from: &'static str,
-    /// The app it points at.
+    /// The app it points at (it must have a Store id).
     to: &'static str,
     line: Lines,
+    /// "Don't show again".
+    dismiss: Lines,
 }
 
 #[allow(dead_code)]
 const HINTS: &[Hint] = &[Hint {
     from: "mp3-converter",
-    to: "audio-to-text",
+    to: "dual-audio",
     line: [
-        "Need the words? Transcribe turns audio into text, offline.",
-        "Brauchst du den Text? Transcribe macht aus Audio Text, offline.",
-        "Besoin du texte ? Transcribe transforme l'audio en texte, hors ligne.",
-        "¿Necesitas el texto? Transcribe convierte audio en texto, sin conexión.",
-        "Ti serve il testo? Transcribe trasforma l'audio in testo, offline.",
-        "Precisa do texto? O Transcribe transforma áudio em texto, offline.",
-        "De tekst nodig? Transcribe zet audio offline om in tekst.",
-        "Potrzebujesz tekstu? Transcribe zamienia dźwięk w tekst, offline.",
-        "Metni mi istiyorsunuz? Transcribe sesi çevrimdışı metne dönüştürür.",
-        "Нужен текст? Transcribe превращает аудио в текст без интернета.",
-        "文字起こしが必要ですか？ Transcribeは音声をオフラインでテキストにします。",
-        "텍스트가 필요하세요? Transcribe는 오디오를 오프라인으로 텍스트로 바꿔요.",
-        "需要文字？Transcribe 可离线把音频转成文字。",
-        "需要文字？Transcribe 可離線把音訊轉成文字。",
+        "Listening with someone? Dual Audio plays your PC's sound on two headphones at once.",
+        "Hört ihr zu zweit? Dual Audio spielt den PC-Ton auf zwei Kopfhörern gleichzeitig ab.",
+        "Vous écoutez à deux ? Dual Audio diffuse le son du PC dans deux casques à la fois.",
+        "¿Escuchas con alguien? Dual Audio reproduce el sonido del PC en dos auriculares a la vez.",
+        "Ascolti in compagnia? Dual Audio riproduce l'audio del PC su due cuffie insieme.",
+        "A ouvir com alguém? O Dual Audio reproduz o som do PC em dois auscultadores ao mesmo tempo.",
+        "Luister je samen? Dual Audio speelt het geluid van je pc op twee koptelefoons tegelijk af.",
+        "Słuchasz z kimś? Dual Audio odtwarza dźwięk komputera na dwóch parach słuchawek naraz.",
+        "Biriyle birlikte mi dinliyorsunuz? Dual Audio bilgisayarın sesini aynı anda iki kulaklıkta çalar.",
+        "Слушаете вдвоём? Dual Audio выводит звук компьютера сразу на две пары наушников.",
+        "誰かと一緒に聴きますか？ Dual AudioはPCの音を2台のヘッドホンで同時に再生します。",
+        "누군가와 함께 듣나요? Dual Audio는 PC 소리를 두 헤드폰에서 동시에 재생해요.",
+        "和别人一起听？Dual Audio 可让电脑声音同时从两副耳机播放。",
+        "和別人一起聽？Dual Audio 可讓電腦聲音同時從兩副耳機播放。",
+    ],
+    dismiss: [
+        "Don't show again",
+        "Nicht mehr anzeigen",
+        "Ne plus afficher",
+        "No volver a mostrar",
+        "Non mostrare più",
+        "Não mostrar novamente",
+        "Niet meer tonen",
+        "Nie pokazuj ponownie",
+        "Bir daha gösterme",
+        "Больше не показывать",
+        "今後表示しない",
+        "다시 표시하지 않기",
+        "不再显示",
+        "不再顯示",
     ],
 }];
+
+/// What is remembered about the finished-state hint. Local only.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct HintState {
+    /// Opened or dismissed: never shown again.
+    #[serde(default)]
+    pub closed: bool,
+    /// The local day (`yyyymmdd`) the hint was last shown.
+    #[serde(default)]
+    pub shown_day: String,
+}
 
 /// The menu's own words.
 struct Words {
@@ -525,11 +558,13 @@ pub struct MoreApps {
     slug: &'static str,
     lang: usize,
     open: bool,
+    /// The finished-state hint is on screen (this window only).
+    hint: bool,
 }
 
 impl MoreApps {
     pub fn new(slug: &'static str) -> Self {
-        Self { slug, lang: 0, open: false }
+        Self { slug, lang: 0, open: false, hint: false }
     }
 
     /// The app's language code, whenever it changes (and once at start).
@@ -560,23 +595,74 @@ impl MoreApps {
         clicked
     }
 
-    /// One quiet line for a finished state, for the apps that have one (see
-    /// `HINTS`): clicking it opens the page of the app it names. Nothing for
-    /// other apps.
+    /// A run just ended well: put the hint up, if this app has one, it was
+    /// never closed and no window has shown it today (`today` is the local
+    /// day, `yyyymmdd`). Returns true when `state` changed and the settings
+    /// should be saved.
     #[allow(dead_code)]
-    pub fn finished_hint(&mut self, ui: &mut egui::Ui) {
-        let Some(hint) = HINTS.iter().find(|h| h.from == self.slug) else { return };
-        let Some(to) = entry(hint.to) else { return };
-        let text = egui::RichText::new(hint.line[self.lang])
-            .font(egui::FontId::new(12.5, egui::FontFamily::Proportional))
-            .color(ui.visuals().hyperlink_color);
-        if ui
-            .add(egui::Label::new(text).sense(egui::Sense::click()))
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            open(&target(to, self.slug));
+    pub fn offer_hint(&mut self, state: &mut HintState, today: &str) -> bool {
+        if self.hint || state.closed || state.shown_day == today || self.hint_entry().is_none() {
+            return false;
         }
+        self.hint = true;
+        state.shown_day = today.to_owned();
+        true
+    }
+
+    /// Take the hint away (a run with failures, a cancelled run, or another
+    /// line is asking).
+    #[allow(dead_code)]
+    pub fn hide_hint(&mut self) {
+        self.hint = false;
+    }
+
+    /// Whether the hint is on screen.
+    #[allow(dead_code)]
+    pub fn hint_visible(&self) -> bool {
+        self.hint
+    }
+
+    #[allow(dead_code)]
+    fn hint_entry(&self) -> Option<(&'static Hint, &'static str)> {
+        let hint = HINTS.iter().find(|h| h.from == self.slug)?;
+        Some((hint, entry(hint.to)?.store?))
+    }
+
+    /// Paints the hint, if it is up: one line, "Open in Store" and "Don't
+    /// show again". Either one ends it for good. Returns true when `state`
+    /// changed and the settings should be saved.
+    #[allow(dead_code)]
+    pub fn finished_hint(&mut self, ui: &mut egui::Ui, state: &mut HintState) -> bool {
+        if !self.hint || state.closed {
+            return false;
+        }
+        let Some((hint, id)) = self.hint_entry() else { return false };
+        let p = theme::palette(ui.ctx());
+        let font = egui::FontId::new(12.5, egui::FontFamily::Proportional);
+        ui.add(egui::Label::new(egui::RichText::new(hint.line[self.lang]).font(font.clone()).color(p.text)).wrap());
+        ui.add_space(4.0);
+        let (mut store, mut dismiss) = (false, false);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let button = egui::Button::new(egui::RichText::new(self.words().store).font(font.clone()).color(p.text))
+                .fill(p.control)
+                .stroke(egui::Stroke::new(1.0, p.border))
+                .corner_radius(8)
+                .min_size(egui::vec2(0.0, 28.0));
+            store = focusable(ui, button, p.accent);
+            let button = egui::Button::new(egui::RichText::new(hint.dismiss[self.lang]).font(font.clone()).color(p.muted))
+                .frame(false)
+                .min_size(egui::vec2(0.0, 28.0));
+            dismiss = focusable(ui, button, p.accent);
+        });
+        if store {
+            open(&store_url(id, &format!("{}-{}", hint.from, hint.to)));
+        }
+        if store || dismiss {
+            state.closed = true;
+            self.hint = false;
+        }
+        store || dismiss
     }
 
     /// The menu itself, as a modal over the window. Call every frame.
@@ -642,6 +728,22 @@ impl MoreApps {
             self.open = false;
         }
     }
+}
+
+/// Adds `button` with a ring while it has keyboard focus (its own fill and
+/// stroke hide egui's). True when clicked.
+#[allow(dead_code)]
+fn focusable(ui: &mut egui::Ui, button: egui::Button<'_>, ring: egui::Color32) -> bool {
+    let response = ui.add(button).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect.expand(2.0),
+            8.0,
+            egui::Stroke::new(2.0, ring),
+            egui::StrokeKind::Outside,
+        );
+    }
+    response.clicked()
 }
 
 #[cfg(test)]
@@ -732,11 +834,47 @@ mod tests {
     }
 
     #[test]
-    fn hints_point_at_listed_apps_and_are_translated() {
+    fn hints_point_at_store_apps_and_are_translated() {
         for h in HINTS {
-            assert!(entry(h.from).is_some() && entry(h.to).is_some());
-            assert!(h.line.iter().all(|l| !l.trim().is_empty()));
-            assert!(h.line.iter().skip(1).filter(|l| **l == h.line[0]).count() == 0);
+            assert!(entry(h.from).is_some());
+            assert!(entry(h.to).is_some_and(|e| e.store.is_some()), "{} has no Store id", h.to);
+            for lines in [&h.line, &h.dismiss] {
+                assert!(lines.iter().all(|l| !l.trim().is_empty()));
+                assert!(lines.iter().skip(1).all(|l| *l != lines[0]));
+            }
         }
+    }
+
+    #[test]
+    fn the_hint_and_the_panel_are_counted_apart() {
+        assert_eq!(
+            store_url("9PJ4S66X6KKQ", "mp3-converter-dual-audio"),
+            "ms-windows-store://pdp/?productid=9PJ4S66X6KKQ&cid=more-mp3-converter-dual-audio"
+        );
+        let transcribe = entry("audio-to-text").unwrap();
+        assert_eq!(
+            target(transcribe, "mp3-converter"),
+            "ms-windows-store://pdp/?productid=XPDKJ42945CFQF&cid=more-mp3-converter"
+        );
+    }
+
+    #[test]
+    fn the_hint_shows_once_a_day_and_never_after_it_is_closed() {
+        let mut state = HintState::default();
+        let mut first = MoreApps::new("mp3-converter");
+        assert!(first.offer_hint(&mut state, "20270102"));
+        assert!(first.hint_visible());
+        // It stays in that window; another window the same day has none.
+        assert!(!first.offer_hint(&mut state, "20270102"));
+        assert!(first.hint_visible());
+        let mut second = MoreApps::new("mp3-converter");
+        assert!(!second.offer_hint(&mut state, "20270102"));
+        assert!(!second.hint_visible());
+        assert!(second.offer_hint(&mut state, "20270103"));
+        second.hide_hint();
+        assert!(!second.hint_visible());
+        state.closed = true;
+        assert!(!MoreApps::new("mp3-converter").offer_hint(&mut state, "20270104"));
+        assert!(!MoreApps::new("stl-viewer").offer_hint(&mut HintState::default(), "20270102"));
     }
 }
